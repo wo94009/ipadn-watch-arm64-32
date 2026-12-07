@@ -128,6 +128,7 @@ enum MachOScan {
     }
 
     private static let magic64: UInt32 = 0xfeedfacf
+    private static let magic32: UInt32 = 0xfeedface
     private static let fatMagic: UInt32 = 0xbebafeca       // FAT_CIGAM read little-endian
     private static let fatMagic64: UInt32 = 0xbfbafeca     // FAT_CIGAM_64 read little-endian
     private static let lcEncryptionInfo: UInt32 = 0x21
@@ -140,7 +141,7 @@ enum MachOScan {
         guard let head = try? handle.read(upToCount: 8), head.count == 8 else { return [] }
         let magic = head.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
         switch magic {
-        case magic64:
+        case magic64, magic32:
             return thinSlices(handle: handle, offset: 0)
         case fatMagic, fatMagic64:
             return fatSlices(handle: handle, is64: magic == fatMagic64, head: head)
@@ -180,18 +181,21 @@ enum MachOScan {
 
     private static func thinSlices(handle: FileHandle, offset: UInt64) -> [SliceInfo] {
         guard (try? handle.seek(toOffset: offset)) != nil else { return [] }
-        guard let header = try? handle.read(upToCount: 32), header.count == 32 else { return [] }
+        guard let header = try? handle.read(upToCount: 32), header.count >= 28 else { return [] }
         let fields = header.withUnsafeBytes { raw -> (UInt32, UInt32, UInt32, UInt32) in
             (raw.loadUnaligned(fromByteOffset: 0, as: UInt32.self),   // magic
              raw.loadUnaligned(fromByteOffset: 4, as: UInt32.self),   // cputype
              raw.loadUnaligned(fromByteOffset: 16, as: UInt32.self),  // ncmds
              raw.loadUnaligned(fromByteOffset: 20, as: UInt32.self))  // sizeofcmds
         }
-        guard fields.0 == magic64 else { return [] }
+        guard fields.0 == magic64 || fields.0 == magic32 else { return [] }
+        let headerSize = fields.0 == magic64 ? 32 : 28
         let cputype = fields.1
         let ncmds = fields.2
         let sizeofcmds = fields.3
         guard sizeofcmds > 0, sizeofcmds < 16 << 20,
+              offset <= UInt64.max - UInt64(headerSize),
+              (try? handle.seek(toOffset: offset + UInt64(headerSize))) != nil,
               let commands = try? handle.read(upToCount: Int(sizeofcmds)),
               commands.count == Int(sizeofcmds) else { return [] }
 
