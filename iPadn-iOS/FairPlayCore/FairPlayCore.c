@@ -299,7 +299,7 @@ int fp_parse(const char *path, fp_slice_t *slices, int max, int *count,
                 sz = OSSwapBigToHostInt32(fa.size);
                 ct = OSSwapBigToHostInt32(fa.cputype);
             }
-            if (!(ct & CPU_ARCH_ABI64)) continue; // 32-bit slices never execute here
+            if (!(ct & CPU_ARCH_ABI64) && ct != CPU_TYPE_ARM64_32) continue;
             if (st.st_size < 0 || o > (uint64_t)st.st_size || sz > (uint64_t)st.st_size - o) continue;
             char detail[128] = {0};
             if (fp_parse_thin(fd, o, sz, &slices[*count], detail, sizeof detail) == 0) {
