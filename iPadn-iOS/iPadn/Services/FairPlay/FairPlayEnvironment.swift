@@ -133,7 +133,7 @@ enum MachOScan {
     private static let lcEncryptionInfo: UInt32 = 0x21
     private static let lcEncryptionInfo64: UInt32 = 0x2c
 
-    /// Slices of one Mach-O file (FAT containers are walked, arm64 only).
+    /// Slices of one Mach-O file (FAT containers include arm64 and arm64_32).
     static func slices(of url: URL) -> [SliceInfo] {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? handle.close() }
@@ -171,7 +171,7 @@ enum MachOScan {
                     $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)
                 }))
             }
-            if cputype & 0x0100_0000 != 0 {
+            if cputype & 0x0100_0000 != 0 || cputype == 0x0200_000c {
                 result.append(contentsOf: thinSlices(handle: handle, offset: offset))
             }
         }
