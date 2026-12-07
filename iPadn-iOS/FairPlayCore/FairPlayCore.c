@@ -176,17 +176,23 @@ bool fp_is_macho(const char *path) {
 
 static int fp_parse_thin(int fd, uint64_t off, uint64_t size, fp_slice_t *s,
                          char *err, size_t errlen) {
-    if (size < sizeof(struct mach_header_64) || off > (uint64_t)INT64_MAX - size) {
+    if (size < sizeof(struct mach_header) || off > (uint64_t)INT64_MAX - size) {
         snprintf(err, errlen, "short slice (header)");
         return -1;
     }
-    struct mach_header_64 mh;
+    struct mach_header mh;
     if (!fp_pread_full(fd, &mh, sizeof mh, (off_t)off)) {
         snprintf(err, errlen, "short read (header)");
         return -1;
     }
-    if (mh.magic != MH_MAGIC_64) {
+    if (mh.magic != MH_MAGIC_64 && mh.magic != MH_MAGIC) {
         snprintf(err, errlen, "unsupported magic 0x%x", mh.magic);
+        return -1;
+    }
+    uint64_t header_size = (mh.magic == MH_MAGIC_64)
+        ? sizeof(struct mach_header_64) : sizeof(struct mach_header);
+    if (size < header_size) {
+        snprintf(err, errlen, "short slice (header)");
         return -1;
     }
     memset(s, 0, sizeof *s);
@@ -196,12 +202,12 @@ static int fp_parse_thin(int fd, uint64_t off, uint64_t size, fp_slice_t *s,
     s->cpusubtype = mh.cpusubtype;
     s->filetype = mh.filetype;
     if (mh.sizeofcmds > 16u * 1024u * 1024u ||
-        (uint64_t)mh.sizeofcmds > size - sizeof(struct mach_header_64)) {
+        (uint64_t)mh.sizeofcmds > size - header_size) {
         snprintf(err, errlen, "sizeofcmds out of slice bounds");
         return -1;
     }
     uint8_t *cmds = malloc(mh.sizeofcmds ? mh.sizeofcmds : 1);
-    if (!cmds || !fp_pread_full(fd, cmds, mh.sizeofcmds, (off_t)(off + sizeof mh))) {
+    if (!cmds || !fp_pread_full(fd, cmds, mh.sizeofcmds, (off_t)(off + header_size))) {
         free(cmds);
         snprintf(err, errlen, "short read (load commands)");
         return -1;
@@ -225,7 +231,7 @@ static int fp_parse_thin(int fd, uint64_t off, uint64_t size, fp_slice_t *s,
             memcpy(&e, cmds + pos, sizeof e);
             if (!s->has_enc || s->cryptid == 0 || e.cryptid != 0) {
                 s->has_enc = true;
-                s->enc_lc_off = off + sizeof mh + pos;
+                s->enc_lc_off = off + header_size + pos;
                 s->cryptoff = e.cryptoff;
                 s->cryptsize = e.cryptsize;
                 s->cryptid = e.cryptid;
@@ -306,7 +312,7 @@ int fp_parse(const char *path, fp_slice_t *slices, int max, int *count,
                 (*count)++;
             }
         }
-    } else if (magic == MH_MAGIC_64) {
+    } else if (magic == MH_MAGIC_64 || magic == MH_MAGIC) {
         rc = fp_parse_thin(fd, 0, (uint64_t)st.st_size, &slices[0], err, errlen);
         if (rc == 0) *count = 1;
     } else {
