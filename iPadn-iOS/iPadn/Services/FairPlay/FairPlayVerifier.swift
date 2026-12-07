@@ -135,7 +135,7 @@ enum FairPlayVerifier {
         for i in 0..<count {
             let base = 8 + i * stride
             let cputype = data.withUnsafeBytes { UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: base, as: UInt32.self)) }
-            guard (cputype & 0x0100_0000) != 0 else { continue }
+            guard (cputype & 0x0100_0000) != 0 || cputype == 0x0200_000c else { continue }
             let off: UInt64 = data.withUnsafeBytes {
                 if is64 {
                     return UInt64(bigEndian: $0.loadUnaligned(fromByteOffset: base + 8, as: UInt64.self))
@@ -190,7 +190,7 @@ enum FairPlayVerifier {
         return data
     }
 
-    /// Verifies the packaged IPA entry by entry: every 64-bit Mach-O slice must
+    /// Verifies the packaged IPA entry by entry: every supported Mach-O slice must
     /// have `cryptid == 0`, and every slice that was encrypted before must now
     /// look like real code.
     static func verify(ipa url: URL, wasEncrypted: [String: Int]) throws -> FairPlayVerification {
