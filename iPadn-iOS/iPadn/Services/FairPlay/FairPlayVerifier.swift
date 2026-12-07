@@ -81,18 +81,19 @@ enum FairPlayVerifier {
     }
 
     private static func thinSlice(_ data: Data, at sliceOffset: Int) -> SliceCryptInfo? {
-        guard sliceOffset >= 0, data.count >= 32, sliceOffset <= data.count - 32 else { return nil }
+        guard sliceOffset >= 0, data.count >= 28, sliceOffset <= data.count - 28 else { return nil }
         let header = data.withUnsafeBytes { raw -> (UInt32, UInt32, UInt32) in
             (raw.loadUnaligned(fromByteOffset: sliceOffset, as: UInt32.self),
              raw.loadUnaligned(fromByteOffset: sliceOffset + 16, as: UInt32.self),
              raw.loadUnaligned(fromByteOffset: sliceOffset + 20, as: UInt32.self))
         }
-        guard header.0 == 0xfeedfacf else { return nil }
+        guard header.0 == 0xfeedfacf || header.0 == 0xfeedface else { return nil }
+        let headerSize = header.0 == 0xfeedfacf ? 32 : 28
         let ncmds = header.1
         let sizeofcmds = header.2
-        let remainingAfterHeader = data.count - 32 - sliceOffset
+        let remainingAfterHeader = data.count - headerSize - sliceOffset
         guard sizeofcmds > 0, sizeofcmds <= 16 * 1024 * 1024, Int(sizeofcmds) <= remainingAfterHeader else { return nil }
-        var position = sliceOffset + 32
+        var position = sliceOffset + headerSize
         let end = position + Int(sizeofcmds)
         var best: SliceCryptInfo?
         for _ in 0..<ncmds {
@@ -147,7 +148,7 @@ enum FairPlayVerifier {
         return offsets
     }
 
-    /// Reads 64-bit encrypted slices from thin (`0xfeedfacf`) or FAT (`0xcafebabe`/`0xcafebabf`) Mach-O headers.
+    /// Reads encrypted slices from thin or FAT Mach-O headers.
     static func slices(_ data: Data) -> [SliceCryptInfo] {
         if let offsets = fat64ArchOffsets(data) {
             return offsets.compactMap { thinSlice(data, at: $0) }
